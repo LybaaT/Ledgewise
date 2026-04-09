@@ -1,0 +1,650 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Expense & Income Tracker | Profit and Loss Statement</title>
+  <style>
+    :root {
+      --bg: #f6f7fb;
+      --surface: #ffffff;
+      --text: #111827;
+      --muted: #6b7280;
+      --line: #e5e7eb;
+      --income: #047857;
+      --expense: #b91c1c;
+      --brand: #1d4ed8;
+      --good: #16a34a;
+      --bad: #dc2626;
+      --shadow: 0 10px 30px rgba(17, 24, 39, 0.06);
+      --radius: 14px;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: Inter, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    .container {
+      width: min(1100px, 94%);
+      margin: 2rem auto 3rem;
+    }
+
+    h1, h2, h3 { margin: 0; }
+
+    .header {
+      margin-bottom: 1.2rem;
+    }
+
+    .header h1 {
+      font-size: clamp(1.4rem, 1rem + 1.5vw, 2rem);
+      margin-bottom: 0.35rem;
+    }
+
+    .header p {
+      color: var(--muted);
+      margin: 0;
+    }
+
+    .grid {
+      display: grid;
+      gap: 1rem;
+      grid-template-columns: repeat(12, 1fr);
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 1rem;
+    }
+
+    .input-card { grid-column: span 4; }
+    .statement-card { grid-column: span 8; }
+    .ledger-card { grid-column: 1 / -1; }
+
+    @media (max-width: 980px) {
+      .input-card,
+      .statement-card { grid-column: 1 / -1; }
+    }
+
+    form {
+      display: grid;
+      gap: 0.75rem;
+    }
+
+    label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      margin-bottom: 0.2rem;
+      display: block;
+    }
+
+    .row { display: grid; gap: 0.65rem; grid-template-columns: 1fr 1fr; }
+
+    @media (max-width: 520px) {
+      .row { grid-template-columns: 1fr; }
+    }
+
+    input, select, button {
+      width: 100%;
+      border-radius: 10px;
+      border: 1px solid var(--line);
+      padding: 0.62rem 0.72rem;
+      font-size: 0.95rem;
+      background: #fff;
+      color: var(--text);
+    }
+
+    input:focus, select:focus {
+      outline: 2px solid #bfdbfe;
+      border-color: #93c5fd;
+    }
+
+    .btn-primary {
+      border: none;
+      background: var(--brand);
+      color: #fff;
+      font-weight: 700;
+      cursor: pointer;
+    }
+
+    .btn-primary:hover { filter: brightness(1.06); }
+
+    .hint {
+      color: var(--muted);
+      font-size: 0.82rem;
+      margin-top: 0.2rem;
+    }
+
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.75rem;
+      margin-top: 0.7rem;
+    }
+
+    @media (max-width: 760px) {
+      .kpis { grid-template-columns: 1fr; }
+    }
+
+    .kpi {
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      padding: 0.75rem;
+      background: #fcfcfd;
+    }
+
+    .kpi .label { font-size: 0.8rem; color: var(--muted); }
+    .kpi .value { font-size: 1.35rem; font-weight: 800; margin-top: 0.2rem; }
+
+    .income { color: var(--income); }
+    .expense { color: var(--expense); }
+    .profit-good { color: var(--good); }
+    .profit-bad { color: var(--bad); }
+
+    .statement-table,
+    .ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 0.8rem;
+      font-size: 0.92rem;
+    }
+
+    th, td {
+      border-bottom: 1px solid var(--line);
+      padding: 0.58rem 0.45rem;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      font-size: 0.78rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--muted);
+    }
+
+    .right { text-align: right; }
+
+    .pill {
+      display: inline-block;
+      padding: 0.15rem 0.52rem;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+    }
+
+    .pill.income { background: #d1fae5; color: #065f46; }
+    .pill.expense { background: #fee2e2; color: #991b1b; }
+
+    .actions {
+      display: flex;
+      gap: 0.6rem;
+      margin-top: 0.75rem;
+      flex-wrap: wrap;
+    }
+
+    .btn-secondary {
+      width: auto;
+      border: 1px solid var(--line);
+      background: #fff;
+      cursor: pointer;
+      font-weight: 600;
+      padding-inline: 0.9rem;
+    }
+
+    .btn-secondary:hover { background: #f9fafb; }
+
+    .small {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-top: 0.4rem;
+    }
+
+    .delete-btn {
+      color: #991b1b;
+      cursor: pointer;
+      border: none;
+      background: transparent;
+      font-weight: 700;
+      padding: 0;
+      width: auto;
+    }
+
+    .empty {
+      color: var(--muted);
+      text-align: center;
+      padding: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="container">
+    <section class="header">
+      <h1>Expense & Income Tracker</h1>
+      <p>Track transactions with autofill suggestions and generate a simple profit & loss (income statement).</p>
+    </section>
+
+    <section class="grid">
+      <article class="card input-card">
+        <h2>Add Transaction</h2>
+        <form id="entryForm">
+          <div class="row">
+            <div>
+              <label for="date">Date</label>
+              <input id="date" name="date" type="date" required />
+            </div>
+            <div>
+              <label for="type">Type</label>
+              <select id="type" name="type" required>
+                <option value="income">Income</option>
+                <option value="expense">Expense</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <label for="description">Description</label>
+            <input id="description" name="description" type="text" required list="descriptionSuggestions" placeholder="e.g., Client payment, Office supplies" />
+            <datalist id="descriptionSuggestions"></datalist>
+          </div>
+
+          <div class="row">
+            <div>
+              <label for="categorySelect">Category</label>
+              <select id="categorySelect" name="categorySelect" required></select>
+              <input id="customCategory" name="customCategory" type="text" placeholder="Enter custom category" style="display:none; margin-top:0.45rem;" />
+            </div>
+            <div>
+              <label for="amount">Amount (USD)</label>
+              <input id="amount" name="amount" type="number" min="0" step="0.01" required placeholder="0.00" />
+            </div>
+          </div>
+
+          <button class="btn-primary" type="submit">Add Entry</button>
+          <p class="hint">Predefined categories change based on income vs expense. Known descriptions still autofill type and category.</p>
+        </form>
+      </article>
+
+      <article class="card statement-card">
+        <h2>Profit & Loss (Income Statement)</h2>
+        <div class="row" style="margin-top:0.65rem">
+          <div>
+            <label for="period">Statement Period</label>
+            <select id="period">
+              <option value="month">Current Month</option>
+              <option value="year">Current Year</option>
+              <option value="all">All Time</option>
+            </select>
+          </div>
+          <div>
+            <label for="monthSelector">Month</label>
+            <input id="monthSelector" type="month" />
+          </div>
+        </div>
+
+        <div class="kpis">
+          <div class="kpi">
+            <div class="label">Total Income</div>
+            <div id="incomeTotal" class="value income">$0.00</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Total Expenses</div>
+            <div id="expenseTotal" class="value expense">$0.00</div>
+          </div>
+          <div class="kpi">
+            <div class="label">Net Profit / (Loss)</div>
+            <div id="netProfit" class="value">$0.00</div>
+          </div>
+        </div>
+
+        <table class="statement-table" aria-label="Income statement by category">
+          <thead>
+            <tr>
+              <th>Section</th>
+              <th>Category</th>
+              <th class="right">Amount</th>
+            </tr>
+          </thead>
+          <tbody id="statementBody"></tbody>
+        </table>
+      </article>
+
+      <article class="card ledger-card">
+        <h2>Ledger</h2>
+        <table class="ledger-table">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Description</th>
+              <th>Category</th>
+              <th>Type</th>
+              <th class="right">Amount</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="ledgerBody"></tbody>
+        </table>
+        <div class="actions">
+          <button id="downloadCsv" class="btn-secondary" type="button">Export CSV</button>
+          <button id="clearAll" class="btn-secondary" type="button">Clear All Data</button>
+        </div>
+        <p class="small">Data is stored locally in your browser (localStorage).</p>
+      </article>
+    </section>
+  </main>
+
+  <script>
+    const STORAGE_KEY = "momentum_income_expense_entries_v1";
+    const form = document.getElementById("entryForm");
+    const periodSelect = document.getElementById("period");
+    const monthSelector = document.getElementById("monthSelector");
+    const ledgerBody = document.getElementById("ledgerBody");
+    const statementBody = document.getElementById("statementBody");
+    const incomeTotalEl = document.getElementById("incomeTotal");
+    const expenseTotalEl = document.getElementById("expenseTotal");
+    const netProfitEl = document.getElementById("netProfit");
+    const descriptionInput = document.getElementById("description");
+    const categorySelect = document.getElementById("categorySelect");
+    const customCategoryInput = document.getElementById("customCategory");
+    const typeInput = document.getElementById("type");
+    const descriptionSuggestions = document.getElementById("descriptionSuggestions");
+    const CATEGORY_PRESETS = {
+      income: [
+        "Salary",
+        "Freelance",
+        "Business Revenue",
+        "Interest",
+        "Dividends",
+        "Refund",
+        "Other Income"
+      ],
+      expense: [
+        "Toolkit",
+        "Subscription",
+        "Travel",
+        "Rent",
+        "Utilities",
+        "Marketing",
+        "Payroll",
+        "Office Supplies",
+        "Taxes",
+        "Insurance",
+        "Other Expense"
+      ]
+    };
+
+    let entries = loadEntries();
+
+    initializeDefaults();
+    hydrateSuggestions();
+    render();
+
+    form.addEventListener("submit", (event) => {
+      event.preventDefault();
+      const formData = new FormData(form);
+      const selectedCategory = formData.get("categorySelect") === "__custom__"
+        ? String(formData.get("customCategory") || "").trim()
+        : String(formData.get("categorySelect") || "").trim();
+
+      const entry = {
+        id: crypto.randomUUID(),
+        date: formData.get("date"),
+        type: formData.get("type"),
+        description: String(formData.get("description") || "").trim(),
+        category: selectedCategory,
+        amount: Number(formData.get("amount"))
+      };
+
+      if (!entry.description || !entry.category || !entry.date || !entry.amount) return;
+
+      entries.unshift(entry);
+      saveEntries(entries);
+      hydrateSuggestions();
+      form.reset();
+      initializeDefaults();
+      render();
+    });
+
+    descriptionInput.addEventListener("input", () => {
+      const hit = entries.find((entry) =>
+        entry.description.toLowerCase() === descriptionInput.value.trim().toLowerCase()
+      );
+
+      if (hit) {
+        typeInput.value = hit.type;
+        updateCategoryOptions(hit.category);
+      }
+    });
+
+    typeInput.addEventListener("change", () => updateCategoryOptions());
+    periodSelect.addEventListener("change", render);
+    monthSelector.addEventListener("change", render);
+
+    document.getElementById("clearAll").addEventListener("click", () => {
+      if (!confirm("Clear all income and expense entries?")) return;
+      entries = [];
+      saveEntries(entries);
+      hydrateSuggestions();
+      render();
+    });
+
+    document.getElementById("downloadCsv").addEventListener("click", () => {
+      if (!entries.length) return;
+      const headers = ["date", "type", "description", "category", "amount"];
+      const rows = entries.map((e) => [e.date, e.type, escapeCsv(e.description), escapeCsv(e.category), e.amount.toFixed(2)]);
+      const content = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
+      const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = "income-expense-ledger.csv";
+      link.click();
+      URL.revokeObjectURL(url);
+    });
+
+    function initializeDefaults() {
+      const today = new Date();
+      const isoToday = today.toISOString().slice(0, 10);
+      const isoMonth = today.toISOString().slice(0, 7);
+      document.getElementById("date").value = isoToday;
+      monthSelector.value = isoMonth;
+      updateCategoryOptions();
+    }
+
+    function loadEntries() {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      } catch {
+        return [];
+      }
+    }
+
+    function saveEntries(data) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function hydrateSuggestions() {
+      const descriptions = [...new Set(entries.map((e) => e.description).filter(Boolean))].sort();
+      descriptionSuggestions.innerHTML = descriptions.map((d) => `<option value="${escapeHtml(d)}"></option>`).join("");
+      updateCategoryOptions(categorySelect.value);
+    }
+
+    function updateCategoryOptions(preferredCategory = "") {
+      const activeType = typeInput.value;
+      const historicalByType = entries
+        .filter((entry) => entry.type === activeType)
+        .map((entry) => entry.category);
+      const mergedCategories = [...new Set([...(CATEGORY_PRESETS[activeType] || []), ...historicalByType])]
+        .filter(Boolean)
+        .sort((a, b) => a.localeCompare(b));
+
+      const options = mergedCategories.map(
+        (category) => `<option value="${escapeHtml(category)}">${escapeHtml(category)}</option>`
+      );
+
+      categorySelect.innerHTML = [
+        "<option value=\"\" disabled>Select a category</option>",
+        ...options,
+        "<option value=\"__custom__\">Other (custom)</option>"
+      ].join("");
+
+      if (preferredCategory && mergedCategories.includes(preferredCategory)) {
+        categorySelect.value = preferredCategory;
+        toggleCustomCategoryInput(false);
+        return;
+      }
+
+      if (preferredCategory && !mergedCategories.includes(preferredCategory)) {
+        categorySelect.value = "__custom__";
+        customCategoryInput.value = preferredCategory;
+        toggleCustomCategoryInput(true);
+        return;
+      }
+
+      categorySelect.value = mergedCategories[0] || "__custom__";
+      toggleCustomCategoryInput(categorySelect.value === "__custom__");
+    }
+
+    categorySelect.addEventListener("change", () => {
+      const isCustom = categorySelect.value === "__custom__";
+      toggleCustomCategoryInput(isCustom);
+      if (!isCustom) customCategoryInput.value = "";
+    });
+
+    function toggleCustomCategoryInput(show) {
+      customCategoryInput.style.display = show ? "block" : "none";
+      customCategoryInput.required = show;
+    }
+
+    function getFilteredEntries() {
+      const period = periodSelect.value;
+      if (period === "all") return [...entries];
+
+      const now = new Date();
+      if (period === "month") {
+        const selected = monthSelector.value || now.toISOString().slice(0, 7);
+        return entries.filter((e) => String(e.date).startsWith(selected));
+      }
+
+      const year = now.getFullYear();
+      return entries.filter((e) => new Date(e.date).getFullYear() === year);
+    }
+
+    function render() {
+      const filtered = getFilteredEntries();
+      renderLedger(filtered);
+      renderStatement(filtered);
+    }
+
+    function renderLedger(data) {
+      if (!data.length) {
+        ledgerBody.innerHTML = `<tr><td class="empty" colspan="6">No entries yet. Add your first income or expense above.</td></tr>`;
+        return;
+      }
+
+      const rows = data
+        .sort((a, b) => new Date(b.date) - new Date(a.date))
+        .map((entry) => `
+          <tr>
+            <td>${entry.date}</td>
+            <td>${escapeHtml(entry.description)}</td>
+            <td>${escapeHtml(entry.category)}</td>
+            <td><span class="pill ${entry.type}">${entry.type}</span></td>
+            <td class="right ${entry.type === "income" ? "income" : "expense"}">${formatMoney(entry.amount)}</td>
+            <td><button class="delete-btn" type="button" data-id="${entry.id}">Delete</button></td>
+          </tr>
+        `)
+        .join("");
+
+      ledgerBody.innerHTML = rows;
+
+      ledgerBody.querySelectorAll(".delete-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          entries = entries.filter((e) => e.id !== btn.dataset.id);
+          saveEntries(entries);
+          hydrateSuggestions();
+          render();
+        });
+      });
+    }
+
+    function renderStatement(data) {
+      const incomeByCategory = new Map();
+      const expenseByCategory = new Map();
+
+      for (const entry of data) {
+        const bucket = entry.type === "income" ? incomeByCategory : expenseByCategory;
+        bucket.set(entry.category, (bucket.get(entry.category) || 0) + entry.amount);
+      }
+
+      const incomeTotal = [...incomeByCategory.values()].reduce((sum, value) => sum + value, 0);
+      const expenseTotal = [...expenseByCategory.values()].reduce((sum, value) => sum + value, 0);
+      const netProfit = incomeTotal - expenseTotal;
+
+      incomeTotalEl.textContent = formatMoney(incomeTotal);
+      expenseTotalEl.textContent = formatMoney(expenseTotal);
+      netProfitEl.textContent = formatMoney(netProfit);
+      netProfitEl.className = `value ${netProfit >= 0 ? "profit-good" : "profit-bad"}`;
+
+      const incomeRows = [...incomeByCategory.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([category, amount]) => `
+          <tr>
+            <td>Income</td>
+            <td>${escapeHtml(category)}</td>
+            <td class="right income">${formatMoney(amount)}</td>
+          </tr>
+        `)
+        .join("");
+
+      const expenseRows = [...expenseByCategory.entries()]
+        .sort((a, b) => b[1] - a[1])
+        .map(([category, amount]) => `
+          <tr>
+            <td>Expense</td>
+            <td>${escapeHtml(category)}</td>
+            <td class="right expense">${formatMoney(amount)}</td>
+          </tr>
+        `)
+        .join("");
+
+      statementBody.innerHTML = [
+        incomeRows || `<tr><td>Income</td><td colspan="2" class="empty">No income records in this period.</td></tr>`,
+        `<tr><td colspan="2"><strong>Total Income</strong></td><td class="right income"><strong>${formatMoney(incomeTotal)}</strong></td></tr>`,
+        expenseRows || `<tr><td>Expense</td><td colspan="2" class="empty">No expense records in this period.</td></tr>`,
+        `<tr><td colspan="2"><strong>Total Expenses</strong></td><td class="right expense"><strong>${formatMoney(expenseTotal)}</strong></td></tr>`,
+        `<tr><td colspan="2"><strong>Net Profit / (Loss)</strong></td><td class="right ${netProfit >= 0 ? "profit-good" : "profit-bad"}"><strong>${formatMoney(netProfit)}</strong></td></tr>`
+      ].join("");
+    }
+
+    function formatMoney(amount) {
+      return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount || 0);
+    }
+
+    function escapeHtml(value) {
+      return String(value)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
+    }
+
+    function escapeCsv(value) {
+      const text = String(value ?? "");
+      if (text.includes(",") || text.includes("\"") || text.includes("\n")) {
+        return `"${text.replaceAll("\"", "\"\"")}"`;
+      }
+      return text;
+    }
+  </script>
+</body>
+</html>
