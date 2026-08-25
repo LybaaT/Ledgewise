@@ -223,6 +223,21 @@
       text-align: center;
       padding: 0.9rem;
     }
+
+    .conversion-preview {
+      border: 1px solid #bfdbfe;
+      border-radius: 10px;
+      background: #eff6ff;
+      color: #1e3a8a;
+      font-size: 0.86rem;
+      padding: 0.65rem 0.75rem;
+    }
+
+    .conversion-preview.error {
+      border-color: #fecaca;
+      background: #fef2f2;
+      color: #991b1b;
+    }
   </style>
 </head>
 <body>
@@ -263,13 +278,25 @@
               <input id="customCategory" name="customCategory" type="text" placeholder="Enter custom category" style="display:none; margin-top:0.45rem;" />
             </div>
             <div>
-              <label for="amount">Amount (USD)</label>
+              <label for="amount">Amount</label>
               <input id="amount" name="amount" type="number" min="0" step="0.01" required placeholder="0.00" />
             </div>
           </div>
 
+          <div class="row">
+            <div>
+              <label for="transactionCurrency">Transaction Currency</label>
+              <select id="transactionCurrency" name="transactionCurrency" required></select>
+            </div>
+            <div>
+              <label for="reportingCurrency">Report Currency</label>
+              <select id="reportingCurrency" name="reportingCurrency" required></select>
+            </div>
+          </div>
+          <div id="conversionPreview" class="conversion-preview" aria-live="polite">Enter an amount to preview its converted value.</div>
+
           <button class="btn-primary" type="submit">Add Entry</button>
-          <p class="hint">Predefined categories change based on income vs expense. Known descriptions still autofill type and category.</p>
+          <p class="hint">The historical exchange rate for the transaction date is saved with each entry, so recorded converted values do not change later.</p>
         </form>
       </article>
 
@@ -289,6 +316,7 @@
             <input id="monthSelector" type="month" />
           </div>
         </div>
+        <p id="statementCurrencyNote" class="small">All statement totals use the saved report-currency values from each transaction.</p>
 
         <div class="kpis">
           <div class="kpi">
@@ -326,7 +354,8 @@
               <th>Description</th>
               <th>Category</th>
               <th>Type</th>
-              <th class="right">Amount</th>
+              <th class="right">Original Amount</th>
+              <th class="right">Converted Amount</th>
               <th>Action</th>
             </tr>
           </thead>
@@ -352,10 +381,25 @@
     const expenseTotalEl = document.getElementById("expenseTotal");
     const netProfitEl = document.getElementById("netProfit");
     const descriptionInput = document.getElementById("description");
+    const amountInput = document.getElementById("amount");
     const categorySelect = document.getElementById("categorySelect");
     const customCategoryInput = document.getElementById("customCategory");
     const typeInput = document.getElementById("type");
     const descriptionSuggestions = document.getElementById("descriptionSuggestions");
+    const transactionCurrencySelect = document.getElementById("transactionCurrency");
+    const reportingCurrencySelect = document.getElementById("reportingCurrency");
+    const conversionPreview = document.getElementById("conversionPreview");
+    const statementCurrencyNote = document.getElementById("statementCurrencyNote");
+    const SUPPORTED_CURRENCIES = [
+      ["USD", "US Dollar"],
+      ["PKR", "Pakistani Rupee"],
+      ["EUR", "Euro"],
+      ["GBP", "British Pound"],
+      ["AED", "UAE Dirham"],
+      ["CAD", "Canadian Dollar"],
+      ["AUD", "Australian Dollar"],
+      ["INR", "Indian Rupee"]
+    ];
     const CATEGORY_PRESETS = {
       income: [
         "Salary",
@@ -384,33 +428,52 @@
     let entries = loadEntries();
 
     initializeDefaults();
+    populateCurrencySelects();
     hydrateSuggestions();
     render();
 
-    form.addEventListener("submit", (event) => {
+    form.addEventListener("submit", async (event) => {
       event.preventDefault();
       const formData = new FormData(form);
       const selectedCategory = formData.get("categorySelect") === "__custom__"
         ? String(formData.get("customCategory") || "").trim()
         : String(formData.get("categorySelect") || "").trim();
 
-      const entry = {
+      const amount = Number(formData.get("amount"));
+      const transactionCurrency = String(formData.get("transactionCurrency"));
+      const reportingCurrency = String(formData.get("reportingCurrency"));
+      if (!amount || !selectedCategory) return;
+
+      setConversionMessage("Saving the exchange rate for this transaction date…");
+      try {
+        const conversion = await getConversion(amount, transactionCurrency, reportingCurrency, formData.get("date"));
+        const entry = {
         id: crypto.randomUUID(),
         date: formData.get("date"),
         type: formData.get("type"),
         description: String(formData.get("description") || "").trim(),
         category: selectedCategory,
-        amount: Number(formData.get("amount"))
-      };
+        amount,
+        currency: transactionCurrency,
+        reportingCurrency,
+        exchangeRate: conversion.rate,
+        convertedAmount: conversion.convertedAmount,
+        rateDate: conversion.rateDate
+        };
 
-      if (!entry.description || !entry.category || !entry.date || !entry.amount) return;
+        if (!entry.description || !entry.category || !entry.date) return;
 
-      entries.unshift(entry);
-      saveEntries(entries);
-      hydrateSuggestions();
-      form.reset();
-      initializeDefaults();
-      render();
+        entries.unshift(entry);
+        saveEntries(entries);
+        hydrateSuggestions();
+        form.reset();
+        initializeDefaults();
+        populateCurrencySelects();
+        setConversionMessage("Enter an amount to preview its converted value.");
+        render();
+      } catch (error) {
+        setConversionMessage(error.message || "Could not retrieve an exchange rate. Please try again.", true);
+      }
     });
 
     descriptionInput.addEventListener("input", () => {
@@ -425,6 +488,9 @@
     });
 
     typeInput.addEventListener("change", () => updateCategoryOptions());
+    [amountInput, transactionCurrencySelect, reportingCurrencySelect, document.getElementById("date")]
+      .forEach((input) => input.addEventListener("change", updateConversionPreview));
+    amountInput.addEventListener("input", updateConversionPreview);
     periodSelect.addEventListener("change", render);
     monthSelector.addEventListener("change", render);
 
@@ -438,8 +504,8 @@
 
     document.getElementById("downloadCsv").addEventListener("click", () => {
       if (!entries.length) return;
-      const headers = ["date", "type", "description", "category", "amount"];
-      const rows = entries.map((e) => [e.date, e.type, escapeCsv(e.description), escapeCsv(e.category), e.amount.toFixed(2)]);
+      const headers = ["date", "type", "description", "category", "amount", "currency", "converted_amount", "reporting_currency", "exchange_rate", "rate_date"];
+      const rows = entries.map((e) => [e.date, e.type, escapeCsv(e.description), escapeCsv(e.category), e.amount.toFixed(2), e.currency || "USD", (e.convertedAmount ?? e.amount).toFixed(2), e.reportingCurrency || e.currency || "USD", e.exchangeRate ?? 1, e.rateDate || e.date]);
       const content = [headers.join(","), ...rows.map((r) => r.join(","))].join("\n");
       const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
       const url = URL.createObjectURL(blob);
@@ -457,6 +523,62 @@
       document.getElementById("date").value = isoToday;
       monthSelector.value = isoMonth;
       updateCategoryOptions();
+    }
+
+    function populateCurrencySelects() {
+      const options = SUPPORTED_CURRENCIES.map(([code, name]) =>
+        `<option value="${code}">${code} — ${name}</option>`
+      ).join("");
+      transactionCurrencySelect.innerHTML = options;
+      reportingCurrencySelect.innerHTML = options;
+      transactionCurrencySelect.value = "USD";
+      reportingCurrencySelect.value = "PKR";
+    }
+
+    async function updateConversionPreview() {
+      const amount = Number(amountInput.value);
+      const date = document.getElementById("date").value;
+      if (!amount || !date) {
+        setConversionMessage("Enter an amount to preview its converted value.");
+        return;
+      }
+
+      setConversionMessage("Getting the exchange rate for this date…");
+      try {
+        const conversion = await getConversion(
+          amount,
+          transactionCurrencySelect.value,
+          reportingCurrencySelect.value,
+          date
+        );
+        setConversionMessage(
+          `${formatMoney(amount, transactionCurrencySelect.value)} = <strong>${formatMoney(conversion.convertedAmount, reportingCurrencySelect.value)}</strong> ` +
+          `at 1 ${transactionCurrencySelect.value} = ${conversion.rate.toFixed(6)} ${reportingCurrencySelect.value} (${conversion.rateDate}).`
+        );
+      } catch (error) {
+        setConversionMessage(error.message || "Could not retrieve an exchange rate.", true);
+      }
+    }
+
+    async function getConversion(amount, fromCurrency, toCurrency, transactionDate) {
+      if (fromCurrency === toCurrency) {
+        return { rate: 1, convertedAmount: amount, rateDate: transactionDate };
+      }
+
+      const today = new Date().toISOString().slice(0, 10);
+      const rateDate = transactionDate > today ? today : transactionDate;
+      const url = `https://${rateDate}.currency-api.pages.dev/v1/currencies/${fromCurrency.toLowerCase()}.json`;
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("The exchange rate for this date is unavailable. Choose another date or try again.");
+      const data = await response.json();
+      const rate = data[fromCurrency.toLowerCase()]?.[toCurrency.toLowerCase()];
+      if (!rate) throw new Error(`A ${fromCurrency} to ${toCurrency} exchange rate is unavailable for this date.`);
+      return { rate, convertedAmount: amount * rate, rateDate };
+    }
+
+    function setConversionMessage(message, isError = false) {
+      conversionPreview.innerHTML = message;
+      conversionPreview.classList.toggle("error", isError);
     }
 
     function loadEntries() {
@@ -546,7 +668,7 @@
 
     function renderLedger(data) {
       if (!data.length) {
-        ledgerBody.innerHTML = `<tr><td class="empty" colspan="6">No entries yet. Add your first income or expense above.</td></tr>`;
+        ledgerBody.innerHTML = `<tr><td class="empty" colspan="7">No entries yet. Add your first income or expense above.</td></tr>`;
         return;
       }
 
@@ -558,7 +680,8 @@
             <td>${escapeHtml(entry.description)}</td>
             <td>${escapeHtml(entry.category)}</td>
             <td><span class="pill ${entry.type}">${entry.type}</span></td>
-            <td class="right ${entry.type === "income" ? "income" : "expense"}">${formatMoney(entry.amount)}</td>
+            <td class="right ${entry.type === "income" ? "income" : "expense"}">${formatMoney(entry.amount, entry.currency || "USD")}</td>
+            <td class="right ${entry.type === "income" ? "income" : "expense"}">${formatMoney(entry.convertedAmount ?? entry.amount, entry.reportingCurrency || entry.currency || "USD")}</td>
             <td><button class="delete-btn" type="button" data-id="${entry.id}">Delete</button></td>
           </tr>
         `)
@@ -582,51 +705,69 @@
 
       for (const entry of data) {
         const bucket = entry.type === "income" ? incomeByCategory : expenseByCategory;
-        bucket.set(entry.category, (bucket.get(entry.category) || 0) + entry.amount);
+        const currency = entry.reportingCurrency || entry.currency || "USD";
+        const key = `${entry.category}__${currency}`;
+        const current = bucket.get(key) || { category: entry.category, currency, amount: 0 };
+        current.amount += entry.convertedAmount ?? entry.amount;
+        bucket.set(key, current);
       }
 
-      const incomeTotal = [...incomeByCategory.values()].reduce((sum, value) => sum + value, 0);
-      const expenseTotal = [...expenseByCategory.values()].reduce((sum, value) => sum + value, 0);
-      const netProfit = incomeTotal - expenseTotal;
+      const incomeTotals = getCurrencyTotals([...incomeByCategory.values()]);
+      const expenseTotals = getCurrencyTotals([...expenseByCategory.values()]);
+      const netTotals = new Map(incomeTotals);
+      expenseTotals.forEach((amount, currency) => netTotals.set(currency, (netTotals.get(currency) || 0) - amount));
 
-      incomeTotalEl.textContent = formatMoney(incomeTotal);
-      expenseTotalEl.textContent = formatMoney(expenseTotal);
-      netProfitEl.textContent = formatMoney(netProfit);
-      netProfitEl.className = `value ${netProfit >= 0 ? "profit-good" : "profit-bad"}`;
+      incomeTotalEl.textContent = formatCurrencyTotals(incomeTotals);
+      expenseTotalEl.textContent = formatCurrencyTotals(expenseTotals);
+      netProfitEl.textContent = formatCurrencyTotals(netTotals);
+      netProfitEl.className = `value ${[...netTotals.values()].every((amount) => amount >= 0) ? "profit-good" : "profit-bad"}`;
+      statementCurrencyNote.textContent = "Totals use each transaction's saved converted amount and report currency; currencies are kept separate.";
 
-      const incomeRows = [...incomeByCategory.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([category, amount]) => `
+      const incomeRows = [...incomeByCategory.values()]
+        .sort((a, b) => b.amount - a.amount)
+        .map((item) => `
           <tr>
             <td>Income</td>
-            <td>${escapeHtml(category)}</td>
-            <td class="right income">${formatMoney(amount)}</td>
+            <td>${escapeHtml(item.category)} (${item.currency})</td>
+            <td class="right income">${formatMoney(item.amount, item.currency)}</td>
           </tr>
         `)
         .join("");
 
-      const expenseRows = [...expenseByCategory.entries()]
-        .sort((a, b) => b[1] - a[1])
-        .map(([category, amount]) => `
+      const expenseRows = [...expenseByCategory.values()]
+        .sort((a, b) => b.amount - a.amount)
+        .map((item) => `
           <tr>
             <td>Expense</td>
-            <td>${escapeHtml(category)}</td>
-            <td class="right expense">${formatMoney(amount)}</td>
+            <td>${escapeHtml(item.category)} (${item.currency})</td>
+            <td class="right expense">${formatMoney(item.amount, item.currency)}</td>
           </tr>
         `)
         .join("");
 
       statementBody.innerHTML = [
         incomeRows || `<tr><td>Income</td><td colspan="2" class="empty">No income records in this period.</td></tr>`,
-        `<tr><td colspan="2"><strong>Total Income</strong></td><td class="right income"><strong>${formatMoney(incomeTotal)}</strong></td></tr>`,
+        `<tr><td colspan="2"><strong>Total Income</strong></td><td class="right income"><strong>${formatCurrencyTotals(incomeTotals)}</strong></td></tr>`,
         expenseRows || `<tr><td>Expense</td><td colspan="2" class="empty">No expense records in this period.</td></tr>`,
-        `<tr><td colspan="2"><strong>Total Expenses</strong></td><td class="right expense"><strong>${formatMoney(expenseTotal)}</strong></td></tr>`,
-        `<tr><td colspan="2"><strong>Net Profit / (Loss)</strong></td><td class="right ${netProfit >= 0 ? "profit-good" : "profit-bad"}"><strong>${formatMoney(netProfit)}</strong></td></tr>`
+        `<tr><td colspan="2"><strong>Total Expenses</strong></td><td class="right expense"><strong>${formatCurrencyTotals(expenseTotals)}</strong></td></tr>`,
+        `<tr><td colspan="2"><strong>Net Profit / (Loss)</strong></td><td class="right ${[...netTotals.values()].every((amount) => amount >= 0) ? "profit-good" : "profit-bad"}"><strong>${formatCurrencyTotals(netTotals)}</strong></td></tr>`
       ].join("");
     }
 
-    function formatMoney(amount) {
-      return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(amount || 0);
+    function getCurrencyTotals(items) {
+      return items.reduce((totals, item) => {
+        totals.set(item.currency, (totals.get(item.currency) || 0) + item.amount);
+        return totals;
+      }, new Map());
+    }
+
+    function formatCurrencyTotals(totals) {
+      if (!totals.size) return formatMoney(0, reportingCurrencySelect.value || "PKR");
+      return [...totals.entries()].map(([currency, amount]) => formatMoney(amount, currency)).join(" · ");
+    }
+
+    function formatMoney(amount, currency = "USD") {
+      return new Intl.NumberFormat("en-US", { style: "currency", currency }).format(amount || 0);
     }
 
     function escapeHtml(value) {
